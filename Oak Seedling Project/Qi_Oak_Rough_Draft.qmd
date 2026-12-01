@@ -14,6 +14,8 @@ Quarto enables you to weave together content and executable code into a finished
 #Load packages
 library(tidyverse)
 library(readxl)
+library(dplyr)
+library(knitr)
 ```
 
 ```{r}
@@ -47,6 +49,26 @@ fly_data
 # The analysis focuses on eight population types: ACO, AO, B, BO, CO, nCO, SCOA, and SCOB. These populations were selected based on the scope of the laboratory project. TSO and TDO were not included in this analysis.
 ```
 
+```{r}
+fly_data <- fly_data |>
+  mutate(
+    Selection_Group = case_when(
+      Population_Type %in% c("ACO", "AO") ~ "A-type",
+      Population_Type %in% c("B", "BO") ~ "B-type",
+      Population_Type %in% c("CO", "nCO") ~ "C-type",
+      Population_Type %in% c("SCOA", "SCOB") ~ "S-type"
+    )
+  )
+
+selection_colors <- c(
+  "A-type" = "#D55E00",
+  "B-type" = "#E69F00",
+  "C-type" = "#0072B2",
+  "S-type" = "#009E73"
+)
+#For color coding
+```
+
 ## 2. Summary Table and Data Cleaning
 
 ```{r}
@@ -73,6 +95,25 @@ fly_data |>
     SD_Lipid = sd(Lipid_Content, na.rm = TRUE),
     .groups = "drop"
   )
+```
+
+```{r}
+#Summary table for this whole project
+summary_table <- fly_data |>
+  group_by(Population_Type) |>
+  summarise(
+    n = n(),
+    Survival_Mean = mean(Survival_h, na.rm = TRUE),
+    Survival_SD = sd(Survival_h, na.rm = TRUE),
+    Lipid_Mean = mean(Lipid_Content, na.rm = TRUE),
+    Lipid_SD = sd(Lipid_Content, na.rm = TRUE)
+  )
+
+kable(
+  summary_table,
+  digits = 2,
+  caption = "Summary statistics for starvation survival and lipid content"
+)
 ```
 
 ## 3. ANOVA
@@ -115,14 +156,24 @@ summary(star_aov)
 
 ```{r}
 #Boxplot of starvation resistance among population types
-ggplot(fly_data, aes(x = Population_Type, y = Survival_h)) +
-  geom_boxplot() +
-  geom_jitter(width = 0.15, alpha = 0.7) +
+p_anova <- ggplot(fly_data, aes(x = Population_Type, y = Survival_h)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_jitter(
+    aes(color = Selection_Group),
+    width = 0.12, alpha = 0.7) +
+  scale_color_manual(values = selection_colors) +
   labs(
     x = "Drosophila Population Type",
     y = "Survival during Starvation (hours)",
     title = "Starvation Resistance among Drosophila Populations"
-  ) 
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(size = 15, face = "bold")
+  )
+
+p_anova
 ```
 
 ## 4. Regression
@@ -153,7 +204,7 @@ plot(star_lm)
 #calculating regression coefficients
 coef(star_lm)[2] #slope
 coef(star_lm)[1] #y-intercept
-
+summary(star_lm)$coefficients["Lipid_Content", "Pr(>|t|)"]
 
 #Populations with higher lipid content tended to have longer starvation survival.
 # SCOA and SCOB showed notably higher lipid content and starvation survival than the other population types. This pattern may be associated with differences in selection history and physiological traits.
@@ -162,19 +213,51 @@ coef(star_lm)[1] #y-intercept
 
 ```{r}
 #Scatterplot with regression line
-ggplot(fly_data, aes(x = Lipid_Content, y = Survival_h)) +
-  geom_point(size = 2) +
+p_regression <- ggplot(fly_data, 
+                       aes(x = Lipid_Content, y = Survival_h)) +
+  geom_point(aes(color = Selection_Group), size = 2, alpha = 0.7) +
   geom_smooth(method = "lm", se = TRUE) +
+  scale_color_manual(values = selection_colors) +
   geom_text(x = 0.04, y = 170,
             label = paste(
               "R-squared =", round(summary(star_lm)$r.squared, 3),
               "\ny =", round(coef(star_lm)[2],3),
-              "x +", round(coef(star_lm)[1], 3))) +
+              "x +", round(coef(star_lm)[1], 3),
+              "\np < 0.001"),
+            size = 4) +
   labs(
     x = "Lipid Content (mg/fly)",
     y = "Survival during Starvation (hours)",
-    title = "Relationship between Lipid Content and Starvation Resistance"
+    title = "Relationship between Lipid Content and Starvation Resistance",
+    color = "Selection Regime"
+  ) +
+  theme_classic(base_size = 13) +
+  theme(
+    plot.title = element_text(size = 15, face = "bold"),
+    legend.position = "right"
   )
+
+p_regression
+```
+
+```{r}
+ggsave(
+  "Figure1_Starvation_ANOVA.png",
+  plot = p_anova,
+  width = 8,
+  height = 5.5,
+  dpi = 300,
+  bg = "white"
+)
+
+ggsave(
+  "Figure2_Lipid_Regression.png",
+  plot = p_regression,
+  width = 8,
+  height = 5.5,
+  dpi = 300,
+  bg = "white"
+)
 ```
 
 statistical method
